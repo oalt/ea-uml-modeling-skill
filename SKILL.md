@@ -10,31 +10,23 @@ connector between any two elements, but only some of those combinations are sema
 skill to decide *what* to model, not *how* to call a given tool (tool parameter shapes are in each tool's own
 description).
 
-## Prerequisite: the EaServer process must be running
+## The separate EaServer process
 
 The `enterprise-architect` MCP server (`MDD4All.MCP4EA.Server.exe`, launched by the MCP client per `.mcp.json`) is only a thin
 HTTP client — it holds no EA COM session itself. All actual EA automation happens in a **separate** process,
 `MDD4All.MCP4EA.EaServer.exe`, which the MCP server talks to over HTTP (`--ea-server-url`, default
-`http://localhost:5295`). If that process isn't running (or is running but bound to the wrong port/without a
-project directory), every tool call that touches the model — including `open_project` — fails with a message
-that looks like a COM/DCOM error (e.g. "Der RPC-Server ist nicht verfügbar" / "RPC server unavailable", or a
-connection-refused error), which is easy to misdiagnose as an EA installation or COM registration problem when
-the real cause is simply that EaServer isn't up.
+`http://localhost:5295`).
 
-Before any modeling work, confirm EaServer is listening (e.g. check for a `MDD4All.MCP4EA.EaServer` process, or
-that its port has a listener) and start it if not. Launching the raw `.exe` with no arguments is **not**
-equivalent to running it — it silently binds to Kestrel's default port (5000) with no project directory
-configured, which the MCP client (expecting port 5295) can't reach either. Use the same arguments as
-`Properties/launchSettings.json`'s `commandLineArgs`, e.g.:
+If EaServer isn't running, the MCP server starts it on demand through the Windows scheduled task
+`MCP4EA-EaServer`. Just call the tool you need; there is nothing to check beforehand. **Do not launch
+`MDD4All.MCP4EA.EaServer.exe` yourself** — a process started from within the MCP client is not reliable with EA's
+COM interface. If a tool call reports that the task could not be run or that EaServer did not answer, pass the
+message on to the user; the task is registered with `register-easerver-task.ps1`, which also sets the project
+directory and port.
 
-```
-MDD4All.MCP4EA.EaServer.exe --project-directory "<path to the folder containing the .eap/.eapx file>" --urls http://localhost:5295
-```
-
-If EaServer needs to be rebuilt (e.g. after a source change), stop the running process first — the build fails
-with a file-lock error otherwise, since the `.exe` it's trying to overwrite is in use — then rebuild and restart
-it the same way. After restarting, an `open_project` call (or equivalent) is a good first check that the new
-process is actually reachable before proceeding with modeling.
+A freshly started EaServer has no project open, so call `open_project` first. If EaServer needs to be rebuilt
+(e.g. after a source change), it has to be stopped first (`Stop-ScheduledTask -TaskName MCP4EA-EaServer`),
+because the running process locks its files.
 
 ## Starting a new EA model from the bundled template
 
@@ -48,9 +40,9 @@ Copy-Item "${CLAUDE_PLUGIN_ROOT}\templates\Empty.eapx" "<target folder>\<ModelNa
 ```
 
 Then:
-1. Point `MCP4EA_PROJECT_DIRECTORY` at `<target folder>` and (re)start EaServer against it — or, if
-   EaServer is already running against a different project directory, restart it pointed at the new
-   folder (see "Prerequisite" above) — then call `open_project` with `<ModelName>.eapx`.
+1. EaServer only opens files inside its configured project directory. If `<target folder>` is a different
+   one, ask the user to run `register-easerver-task.ps1 -ProjectDirectory "<target folder>"` and to stop the
+   running task (see "The separate EaServer process" above), then call `open_project` with `<ModelName>.eapx`.
 2. The template is a genuinely empty EA repository: it has root/"Model" packages but nothing under
    them. Root packages cannot directly hold elements or diagrams (only child packages can), so create
    at least one child package (`create_package`) before attempting to create any element or diagram —
