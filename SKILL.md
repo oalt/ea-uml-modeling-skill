@@ -1,18 +1,18 @@
 ---
 name: ea-uml-modeling
-description: UML/EA modeling knowledge for working with the mcp4ea MCP server's tools (create_element, create_connector, create_diagram, add_element_to_diagram, create_diagram_link, set_tagged_value, update_element, get_package_tree, search_elements, etc.) against a Sparx Enterprise Architect model. Covers which UML relationship to model with which connector type, how to structure packages/elements/diagrams, when to use a stereotype vs. a tagged value vs. a plain attribute, and step-by-step tool sequences for common modeling tasks. Use this skill whenever creating, editing, or discussing packages, elements, connectors, or diagrams through the mcp4ea tools — even if the user just says "add a class", "model the relationship between X and Y", "create a diagram for this package", or describes a modeling task without naming UML terms explicitly. Also use it when the user wants to start a brand-new, empty EA model rather than open an existing one (see "Starting a new EA model from the bundled template"). Does not cover EA COM/API quirks (sequential write calls, the Aggregation/Composition marker workaround, known API limitations) — that's in the server's own ServerInstructions, delivered automatically at connection time; don't duplicate it here.
+description: UML/EA modeling knowledge for working with the enterprise-architect MCP server's tools (create_element, create_connector, create_diagram, add_element_to_diagram, create_diagram_link, set_tagged_value, update_element, get_package_tree, search_elements, etc.) against a Sparx Enterprise Architect model. Covers which UML relationship to model with which connector type, how to structure packages/elements/diagrams, when to use a stereotype vs. a tagged value vs. a plain attribute, and step-by-step tool sequences for common modeling tasks. Use this skill whenever creating, editing, or discussing packages, elements, connectors, or diagrams through the enterprise-architect tools — even if the user just says "add a class", "model the relationship between X and Y", "create a diagram for this package", or describes a modeling task without naming UML terms explicitly. Also use it when the user wants to start a brand-new, empty EA model rather than open an existing one (see "Starting a new EA model from the bundled template"). Does not cover EA COM/API quirks (sequential write calls, the Aggregation/Composition marker workaround, known API limitations) — that's in the server's own ServerInstructions, delivered automatically at connection time; don't duplicate it here.
 ---
 
-# EA/UML modeling with mcp4ea
+# EA/UML modeling with enterprise-architect
 
-This skill supplies the modeling judgment the mcp4ea tools themselves can't express — the tools let you create any
+This skill supplies the modeling judgment the enterprise-architect tools themselves can't express — the tools let you create any
 connector between any two elements, but only some of those combinations are semantically correct UML. Use this
 skill to decide *what* to model, not *how* to call a given tool (tool parameter shapes are in each tool's own
 description).
 
 ## Prerequisite: the EaServer process must be running
 
-The `mcp4ea` MCP server (`MDD4All.MCP4EA.Server.exe`, launched by the MCP client per `.mcp.json`) is only a thin
+The `enterprise-architect` MCP server (`MDD4All.MCP4EA.Server.exe`, launched by the MCP client per `.mcp.json`) is only a thin
 HTTP client — it holds no EA COM session itself. All actual EA automation happens in a **separate** process,
 `MDD4All.MCP4EA.EaServer.exe`, which the MCP server talks to over HTTP (`--ea-server-url`, default
 `http://localhost:5295`). If that process isn't running (or is running but bound to the wrong port/without a
@@ -196,7 +196,7 @@ also has an *instance* level — object diagrams showing concrete data — and i
 
 ## Common workflows
 
-Tool names below are the mcp4ea tool identifiers as exposed to the client (drop the `mcp__mcp4ea__` prefix your
+Tool names below are the enterprise-architect tool identifiers as exposed to the client (drop the `mcp__plugin_ea-modeling_enterprise-architect__` prefix your
 client may add).
 
 **Build a class diagram from scratch:**
