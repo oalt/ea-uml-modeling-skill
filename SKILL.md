@@ -28,6 +28,20 @@ A freshly started EaServer has no project open, so call `open_project` first. If
 (e.g. after a source change), it has to be stopped first (`Stop-ScheduledTask -TaskName MCP4EA-EaServer`),
 because the running process locks its files.
 
+## No reloading during a modeling session
+
+Open the project once. **Do not call `open_project` again while modeling** — not to verify a change and not to
+refresh before the next step. Every `open_project` closes the running EA session including its window, which the
+user may be working in, and starts a new one. Changes made through these tools don't need a reload: check them
+with the result the write call returns, or by reading the element, package or diagram again.
+
+Reload only if
+- the user says they changed the model directly in EA (EaServer caches the repository and doesn't see such
+  changes) or asks for a reload,
+- the session is broken and has to be reset (e.g. after an `RPC_E_SERVERFAULT`, or after EaServer was restarted).
+
+Tell the user before reloading, so they can save open work in EA first.
+
 ## Starting a new EA model from the bundled template
 
 If the user wants to start modeling in a brand-new, empty EA project rather than open an existing
@@ -93,8 +107,8 @@ To make a Composition/Aggregation connector's Direction actually stick, set `nav
 update_connector_end(connectorGuid, end: "Source", navigable: "Unspecified")
 ```
 
-Verify with a real reopen (`open_project` again, or an equivalent full reload), not just an immediate re-read —
-an immediate re-read of a `direction`-only change would falsely look correct too.
+Setting `navigable` this way needs no reload to confirm it. Just don't take an immediate re-read of a
+`direction`-only change as proof that it persisted — it would falsely look correct too.
 
 ## Structuring packages, elements, and diagrams
 
@@ -132,6 +146,10 @@ modeling mistake:
 - **Attribute** — an actual structural feature of the classifier — something an instance would really hold at
   runtime (`Customer.Name`, `Order.Total`). Use `add_attribute` when the property genuinely belongs to the
   domain model, not the modeling process around it.
+
+A tag that the stereotype's profile defines (e.g. `Type` on an FMC4SE `agent`) is set with `set_tagged_value` like any
+other: the server reads the tags fresh from EA and overwrites an existing tag of that name instead of adding a second
+one. `delete_tagged_value` removes every tag of that name.
 
 If you're unsure, check how similar elements elsewhere in the model already do it (`search_elements`,
 `find_element_usages`) rather than introducing a new convention.
@@ -186,6 +204,39 @@ also has an *instance* level — object diagrams showing concrete data — and i
   the parts below it, not the Generalization/Realization "target above" rule (which doesn't apply here - there's
   no Generalization/Realization between objects).
 
+## Activity diagrams
+
+Create the diagram with `create_diagram(diagramType: "Activity")`. Elements belong to the package like any other
+element and are placed with `add_element_to_diagram`.
+
+| Node | Element `type` | `subType` | Size (width × height) |
+|---|---|---|---|
+| Initial node | `StateNode` | `100` | 30 × 30 |
+| Activity final node | `StateNode` | `101` | 30 × 30 |
+| Action | `Action` | – | 140 × 60 |
+| Decision | `Decision` | – | 40 × 60 |
+| Merge | `MergeNode` | – | 40 × 60 |
+
+- **Flows** are connectors of type `ControlFlow`, source = the step that finishes, target = the step that follows.
+- **Guards**: the tools offer no guard field yet. Put the condition in square brackets into the connector `name`
+  (`[yes]`, `[no]`) on every flow leaving a decision. This only labels the flow; tell the user that no real guard
+  is set if they care about it.
+- **Branching**: leave a decision through two or more guarded flows and bring the branches together again with a
+  merge node. Don't draw several incoming flows into one action to mean "either of them".
+- **Naming**: actions as verb phrases (`Check Availability`), decisions as a question (`Available?`).
+- **Layout**: top-down along one common center line (`left` = center − width / 2), about 110 units from one `top`
+  to the next. Place alternative branches side by side in one row, symmetric to the center line, with at least
+  80 units between them. Pass `left`, `top`, `width` and `height` directly to `add_element_to_diagram`.
+- **Right-angled connectors**: lay out the flows in an activity diagram right-angled (orthogonal) by default,
+  without waiting to be asked. Connectors between elements on the same center line are straight and need
+  nothing. Every flow that would otherwise run diagonally (typically the branches leaving a decision and the
+  ones entering a merge) needs a custom route. Set it with `update_diagram_link`, after both elements are on
+  the diagram: `geometry` starting with `EDGE=2;` (keep a label part such as `LRT=...` if the link already has
+  one) and `path` holding **one** waypoint `x:y;` with `x` = center line of the branch element and `y` = center
+  line of the decision/merge node, so the flow leaves or enters the node sideways and bends once towards the
+  branch element, e.g. `path: "130:-380;"`. Coordinates are diagram coordinates (y grows negative downwards),
+  with the node's center y = `top` − height / 2. Check the result with `ea://diagram/{guid}/image`.
+
 ## Common workflows
 
 Tool names below are the enterprise-architect tool identifiers as exposed to the client (drop the `mcp__plugin_ea-modeling_enterprise-architect__` prefix your
@@ -220,7 +271,7 @@ client may add).
 
 ## Diagram layout coordinates
 
-`add_element_to_diagram`'s `left`/`top` and `update_diagram_object`'s `left`/`top`/`width`/`height` use EA's own
+The `left`/`top`/`width`/`height` parameters of `add_element_to_diagram` and `update_diagram_object` use EA's own
 diagram coordinate system, not screen coordinates: the origin (0,0) is the top-left corner of the page, and Y
 grows **negative going down** (a Cartesian axis, not a screen axis — confirmed against actual EA behavior, not
 assumption). Concretely:
@@ -256,6 +307,44 @@ assumption). Concretely:
   against the page border, which crops tight in the exported image and looks visually cramped even when it
   renders correctly. Offset every element on the diagram by the same amount so the whole layout keeps a
   consistent border, rather than margin on one side and none on the other.
+- **Overlapping elements and `sequence` (Z-order)**: when one element is drawn inside or on top of another
+  (e.g. a Part component shown inside a System component), the one that should be visible in front needs the
+  **lower** `sequence`. From EA's documentation: "The Z-order is one-based and the lowest value is in the
+  foreground." So `1` is the frontmost object; the larger the value, the further back. Elements placed with
+  `add_element_to_diagram` all start with `sequence` 0, so an inner element is simply hidden behind the larger
+  one and doesn't show up in the exported image. Set the values explicitly with `update_diagram_object`: the
+  outer element gets the higher number (e.g. `2`), the inner element the lower one (e.g. `1`). This is purely
+  visual: the inner element is not nested in the model (`ParentID` stays unchanged).
+- **Ports on the edge of their element**: a Port visualizes an interface of its parent element. Create it with
+  `add_embedded_element(type: "Port")` on the parent (it appears under the parent's `EmbeddedElements`), then
+  place it with `add_element_to_diagram` using its own GUID. A port can only sit **on the edge** of the larger
+  element that contains it. Normal size is **15 × 15**, and its center (7/7) touches the edge. Right edge of a
+  parent: `left` = parent right edge − 7, left edge: `left` = parent `left` − 7. Top edge: `top` = parent `top` + 7,
+  bottom edge: `top` = parent `top` − height + 7. Along the edge pick the position freely, e.g. `top` =
+  desired center y + 7 on a left/right edge. Give the port the lowest `sequence` of the overlapping objects
+  (see above), otherwise the parent hides it. Check the result with `ea://diagram/{guid}/image`.
+- **Typing a Port** (also ActionPin, ActivityParameter): call `update_element` with `classifierId` = element ID of the
+  type (e.g. an Interface). For these embedded elements the server writes EA's *PropertyType* (the "Type" field in the
+  properties dialog), not the ClassifierID; read it back as `PropertyType` in the element info. All other elements
+  still use `classifierId` as ClassifierID.
+- **Port label position**: the label of a port is placed with `update_diagram_object` (`labelOffsetX`,
+  `labelOffsetY`, optionally `labelWidth`, `labelHeight`). The current values are in the diagram info per object
+  (`labelOffsetX/Y`, `labelWidth/Height`) - read them first. **(verified)** The offset is relative to the default
+  position, positive X moves the label to the right, positive Y **down**, one unit is about 1.35 px in the exported
+  image. At 0/0 a label of a port on the left edge sits to the **right** of the port, roughly vertically centered on
+  it. There are **no fixed offset values**: the right offset depends on the length of the label text, the size of the
+  port and the free space around it. Choose a first estimate (e.g. label to the right of a port inside a nested
+  element, or to the left of a port on the outer edge where nothing is connected), then **always check the result
+  visually at the end** and adjust in small steps until the label is close to its port without touching it and
+  without overlapping other labels or elements. A label lies behind objects with a higher `sequence`, so it must
+  stand in free space (a label moved over a neighbouring element is hidden by it). A label left of a port on the
+  frame's left edge needs free space left of the frame: the exported image only grows with the label up to the
+  origin of the diagram, so move the diagram content to the right if the label is cut off. Recheck after changing
+  the text of a port's type.
+  Note that at 0/0 the label of a port often stands **left** of it (also for ports on a left edge), so check where
+  it stands before choosing the offset.
+- **Line color/width of a connector on a diagram**: needs a DiagramLink, so call `create_diagram_link` first, then
+  `update_diagram_link` with `lineColor` (`#RRGGBB`) and/or `lineWidth`. Other style entries are kept.
 - After writing new positions, prefer re-fetching the diagram (`ea://diagram/{guid}/image`) to visually confirm
   before assuming the layout is right — the sign direction is easy to get backwards once, and a wrong sign can
   look like a rendering/caching bug rather than a coordinate bug (it isn't obvious from the numeric values alone
