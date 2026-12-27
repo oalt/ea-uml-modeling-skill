@@ -12,21 +12,15 @@ description).
 
 ## The separate EaServer process
 
-The `enterprise-architect` MCP server (`MDD4All.MCP4EA.Server.exe`, launched by the MCP client per `.mcp.json`) is only a thin
-HTTP client — it holds no EA COM session itself. All actual EA automation happens in a **separate** process,
-`MDD4All.MCP4EA.EaServer.exe`, which the MCP server talks to over HTTP (`--ea-server-url`, default
-`http://localhost:5295`).
+The `enterprise-architect` MCP server is only a thin HTTP client — it holds no EA COM session itself. All actual
+EA automation happens in a **separate** process, the EaServer, which the MCP server installs and starts on its
+own through the Windows scheduled task `MCP4EA-EaServer-Plugin` (`http://localhost:5297`). Just call the tool you
+need; there is nothing to check or set up beforehand. **Do not launch the EaServer yourself** — a process started
+from within the MCP client is not reliable with EA's COM interface. If a tool call reports that the task could not
+be run or that the EaServer did not answer, pass the message on to the user.
 
-If EaServer isn't running, the MCP server starts it on demand through the Windows scheduled task
-`MCP4EA-EaServer`. Just call the tool you need; there is nothing to check beforehand. **Do not launch
-`MDD4All.MCP4EA.EaServer.exe` yourself** — a process started from within the MCP client is not reliable with EA's
-COM interface. If a tool call reports that the task could not be run or that EaServer did not answer, pass the
-message on to the user; the task is registered with `register-easerver-task.ps1`, which also sets the project
-directory and port.
-
-A freshly started EaServer has no project open, so call `open_project` first. If EaServer needs to be rebuilt
-(e.g. after a source change), it has to be stopped first (`Stop-ScheduledTask -TaskName MCP4EA-EaServer`),
-because the running process locks its files.
+The EaServer only opens models inside the folder set as "EA model folder" in the settings of the plugin. A freshly
+started EaServer has no project open, so call `open_project` first.
 
 ## No reloading during a modeling session
 
@@ -46,18 +40,27 @@ Tell the user before reloading, so they can save open work in EA first.
 
 If the user wants to start modeling in a brand-new, empty EA project rather than open an existing
 `.eap`/`.eapx` file, don't try to have `open_project` create one from nothing — there is no
-"create a new project" tool. Instead copy the blank template this plugin bundles at
-`${CLAUDE_PLUGIN_ROOT}/templates/Empty.eapx`:
+"create a new project" tool. Instead copy one of the templates this plugin bundles and give the copy the
+name of the new model:
+
+| Template | Use for |
+|---|---|
+| `${CLAUDE_PLUGIN_ROOT}/templates/Empty.eapx` | UML and any other modeling without FMC4SE |
+| `${CLAUDE_PLUGIN_ROOT}/templates/EmptyFMC4SE.eapx` | models with FMC diagrams, the FMC4SE technology is already imported (see the `ea-fmc4se-modeling` skill) |
 
 ```powershell
+if (Test-Path "<target folder>\<ModelName>.eapx") { throw "The model already exists." }
 Copy-Item "${CLAUDE_PLUGIN_ROOT}\templates\Empty.eapx" "<target folder>\<ModelName>.eapx"
 ```
 
+Never overwrite an existing model and never model in the template itself.
+
 Then:
-1. EaServer only opens files inside its configured project directory. If `<target folder>` is a different
-   one, ask the user to run `register-easerver-task.ps1 -ProjectDirectory "<target folder>"` and to stop the
-   running task (see "The separate EaServer process" above), then call `open_project` with `<ModelName>.eapx`.
-2. The template is a genuinely empty EA repository: it has root/"Model" packages but nothing under
+1. EaServer only opens files inside its configured project directory, so choose a target folder inside it and
+   call `open_project` with the copy. If the user wants the model somewhere else, the project directory has to
+   be changed first: the user sets "EA model folder" in the settings of the plugin, which takes effect in a new
+   session.
+2. The templates are genuinely empty EA repositories: they have root/"Model" packages but nothing under
    them. Root packages cannot directly hold elements or diagrams (only child packages can), so create
    at least one child package (`create_package`) before attempting to create any element or diagram —
    an `AddNew`/`Update` against a root package for anything other than a package will fail.
