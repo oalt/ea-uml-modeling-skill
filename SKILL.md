@@ -19,8 +19,17 @@ need; there is nothing to check or set up beforehand. **Do not launch the EaServ
 from within the MCP client is not reliable with EA's COM interface. If a tool call reports that the task could not
 be run or that the EaServer did not answer, pass the message on to the user.
 
-The EaServer only opens models inside the folder set as "EA model folder" in the settings of the plugin. A freshly
-started EaServer has no project open, so call `open_project` first.
+A freshly started EaServer has no project open, so call `open_project` first.
+
+## Where models are and what they are called
+
+A model can be in any folder. `open_project` needs its **full path** (or a DB connection string).
+
+- What the user says in the chat about folder and name counts.
+- Existing model, only partly named: look for it, e.g. with `list_projects(directory)` in the working directory or
+  in the folder used before. Ask if there is no match or more than one.
+- New model without a statement: decide yourself, normally the working directory and a name which says what is
+  modeled, and tell the user the full path. Ask instead if no folder is an obvious choice.
 
 ## No reloading during a modeling session
 
@@ -56,10 +65,7 @@ Copy-Item "${CLAUDE_PLUGIN_ROOT}\templates\Empty.eapx" "<target folder>\<ModelNa
 Never overwrite an existing model and never model in the template itself.
 
 Then:
-1. EaServer only opens files inside its configured project directory, so choose a target folder inside it and
-   call `open_project` with the copy. If the user wants the model somewhere else, the project directory has to
-   be changed first: the user sets "EA model folder" in the settings of the plugin, which takes effect in a new
-   session.
+1. Call `open_project` with the full path of the copy.
 2. The templates are genuinely empty EA repositories: they have root/"Model" packages but nothing under
    them. Root packages cannot directly hold elements or diagrams (only child packages can), so create
    at least one child package (`create_package`) before attempting to create any element or diagram —
